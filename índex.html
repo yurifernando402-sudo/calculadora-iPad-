@@ -1,0 +1,458 @@
+```html
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <!-- Viewport otimizado para iPadOS: evita zoom acidental no toque duplo e respeita safe-areas -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+
+  <!-- Meta tags para rodar como Web App em tela cheia no Safari (iPadOS 15+) sem certificados -->
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Calculadora" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="format-detection" content="telephone=no" />
+
+  <title>Calculadora</title>
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+
+  <!-- Fonte Inter (fallback natural para SF Pro no iPadOS) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600&display=swap" rel="stylesheet" />
+
+  <style>
+    :root {
+      --bg-black: #000000;
+      --btn-num: #333333;
+      --btn-num-active: #5c5c5c;
+      --btn-func: #a5a5a5;
+      --btn-func-active: #d4d4d2;
+      --btn-op: #ff9f0a;
+      --btn-op-active: #ffffff;
+      --btn-sci: #1f1f21;
+      --btn-sci-active: #3a3a3d;
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+      user-select: none;
+      -webkit-user-select: none;
+      touch-action: manipulation;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      background-color: var(--bg-black);
+      color: #ffffff;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "SF Pro Text", "Inter", sans-serif;
+      overflow: hidden;
+      overscroll-behavior: none;
+    }
+
+    /* Respeita notch/status bar e barra inferior do iPadOS */
+    .safe-area {
+      padding-top: max(env(safe-area-inset-top), 14px);
+      padding-bottom: max(env(safe-area-inset-bottom), 14px);
+      padding-left: max(env(safe-area-inset-left), 14px);
+      padding-right: max(env(safe-area-inset-right), 14px);
+    }
+
+    /* Estilo dos botões inspirados no iOS / iPadOS */
+    .calc-btn {
+      border: none;
+      outline: none;
+      border-radius: 9999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-weight: 400;
+      cursor: pointer;
+      transition: transform 0.08s ease, background-color 0.12s ease, color 0.12s ease, filter 0.12s ease;
+    }
+
+    .calc-btn:active {
+      transform: scale(0.94);
+    }
+
+    .btn-num {
+      background-color: var(--btn-num);
+      color: #ffffff;
+    }
+    .btn-num:active {
+      background-color: var(--btn-num-active);
+    }
+
+    .btn-func {
+      background-color: var(--btn-func);
+      color: #000000;
+      font-weight: 500;
+    }
+    .btn-func:active {
+      background-color: var(--btn-func-active);
+    }
+
+    .btn-op {
+      background-color: var(--btn-op);
+      color: #ffffff;
+      font-weight: 500;
+    }
+    .btn-op:active {
+      filter: brightness(1.18);
+    }
+    .btn-op.active-op {
+      background-color: #ffffff;
+      color: var(--btn-op);
+    }
+
+    .btn-sci {
+      background-color: var(--btn-sci);
+      color: #e5e5ea;
+      font-weight: 400;
+    }
+    .btn-sci:active {
+      background-color: var(--btn-sci-active);
+    }
+
+    /* Scrollbar discreta para o histórico */
+    .history-scroll::-webkit-scrollbar {
+      width: 5px;
+    }
+    .history-scroll::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.2);
+      border-radius: 999px;
+    }
+
+    /* Animação da gaveta de histórico */
+    #historyDrawer {
+      transition: transform 0.28s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.22s ease;
+    }
+    #historyDrawer.hidden-drawer {
+      transform: translateX(100%);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    /* Layout responsivo: em paisagem no iPad, libera mais área para o teclado científico */
+    @media (orientation: landscape) and (min-width: 700px) {
+      .sci-panel {
+        display: grid !important;
+      }
+      .calc-grid-wrapper {
+        grid-template-columns: 1fr 1.15fr !important;
+      }
+      .toggle-sci-btn {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body class="bg-black text-white">
+
+  <!-- Container Principal em Tela Cheia -->
+  <div class="safe-area h-full w-full flex flex-col max-w-6xl mx-auto relative">
+
+    <!-- Barra Superior Discreta -->
+    <header class="flex items-center justify-between gap-2 pb-2 shrink-0">
+      <div class="flex items-center gap-2">
+        <!-- Botão de Histórico -->
+        <button id="openHistoryBtn"
+                type="button"
+                aria-label="Abrir histórico"
+                class="flex items-center gap-2 px-3.5 py-2 rounded-full bg-zinc-900 hover:bg-zinc-800 active:scale-95 transition text-sm text-zinc-200 border border-zinc-800">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-amber-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M3 12a9 9 0 1 0 3-6.7L3 8" />
+            <path d="M3 3v5h5" />
+            <path d="M12 7v5l3 3" />
+          </svg>
+          <span>Histórico</span>
+          <span id="historyBadge" class="hidden text-xs bg-amber-500/20 text-amber-400 px-1.5 py-0.5 rounded-full">0</span>
+        </button>
+
+        <!-- Alternância Modo Científico (visível no retrato) -->
+        <button id="toggleSciBtn"
+                type="button"
+                class="toggle-sci-btn flex items-center gap-1.5 px-3.5 py-2 rounded-full bg-zinc-900 hover:bg-zinc-800 active:scale-95 transition text-sm text-zinc-200 border border-zinc-800">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4 text-zinc-300" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="4" y="2" width="16" height="20" rx="2" />
+            <line x1="8" y1="6" x2="16" y2="6" />
+            <line x1="8" y1="10" x2="8.01" y2="10" />
+            <line x1="12" y1="10" x2="12.01" y2="10" />
+            <line x1="16" y1="10" x2="16.01" y2="10" />
+          </svg>
+          <span id="toggleSciLabel">Científica</span>
+        </button>
+      </div>
+
+      <div class="flex items-center gap-2">
+        <!-- Indicador DEG / RAD -->
+        <button id="angleModeBtn"
+                type="button"
+                title="Alternar entre Graus e Radianos"
+                class="px-3 py-1.5 rounded-full bg-zinc-900 border border-zinc-800 text-xs font-medium tracking-wider text-amber-400 active:scale-95 transition">
+          DEG
+        </button>
+
+        <!-- Botão Apagar Último Dígito (Backspace) -->
+        <button id="backspaceBtn"
+                type="button"
+                aria-label="Apagar último dígito"
+                class="p-2.5 rounded-full bg-zinc-900 hover:bg-zinc-800 border border-zinc-800 text-zinc-200 active:scale-95 transition">
+          <svg xmlns="http://www.w3.org/2000/svg" class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 4H8l-7 8 7 8h13a2 2 0 0 0 2-2V6a2 2 0 0 0-2-2z" />
+            <line x1="18" y1="9" x2="12" y2="15" />
+            <line x1="12" y1="9" x2="18" y2="15" />
+          </svg>
+        </button>
+      </div>
+    </header>
+
+    <!-- Visor / Display -->
+    <section class="flex-1 min-h-[120px] flex flex-col justify-end items-end px-3 pb-3 select-text overflow-hidden">
+      <!-- Expressão anterior / em digitação -->
+      <div id="expressionDisplay"
+           class="w-full text-right text-zinc-400 text-xl sm:text-2xl md:text-3xl font-light truncate min-h-[2rem] mb-1">
+      </div>
+      <!-- Valor principal -->
+      <div id="resultDisplay"
+           class="w-full text-right font-light leading-none tracking-tight text-white transition-all duration-100 overflow-x-auto whitespace-nowrap"
+           style="font-size: clamp(3rem, 11vw, 6.2rem);">
+        0
+      </div>
+    </section>
+
+    <!-- Área dos Teclados (Científico + Básico) -->
+    <main class="calc-grid-wrapper grid grid-cols-1 gap-3 sm:gap-4 h-[62%] min-h-[340px] max-h-[580px] shrink-0">
+
+      <!-- Painel Científico (visível automaticamente em paisagem no iPad ou via botão no retrato) -->
+      <div id="sciPanel" class="sci-panel hidden grid-cols-4 gap-2.5 sm:gap-3 h-full">
+        <button class="calc-btn btn-sci text-base sm:text-lg md:text-xl" data-action="paren" data-value="(">(</button>
+        <button class="calc-btn btn-sci text-base sm:text-lg md:text-xl" data-action="paren" data-value=")">)</button>
+        <button class="calc-btn btn-sci text-base sm:text-lg md:text-xl" data-action="const" data-value="pi">π</button>
+        <button class="calc-btn btn-sci text-base sm:text-lg md:text-xl" data-action="const" data-value="e">e</button>
+
+        <button class="calc-btn btn-sci text-base sm:text-lg md:text-xl" data-action="func" data-value="sin">sin</button>
+        <button class="calc-btn btn-sci text-base sm:text-lg md:text-xl" data-action="func" data-value="cos">cos</button>
+        <button class="calc-btn btn-sci text-base sm:text-lg md:text-xl" data-action="func" data-value="tan">tan</button>
+        <button class="calc-btn btn-sci text-base sm:text-lg md:text-xl" data-action="func" data-value="sqrt">√x</button>
+
+        <button class="calc-btn btn-sci text-base sm:text-lg md:text-xl" data-action="func" data-value="log">log</button>
+        <button class="calc-btn btn-sci text-base sm:text-lg md:text-xl" data-action="func" data-value="ln">ln</button>
+        <button class="calc-btn btn-sci text-base sm:text-lg md:text-xl" data-action="pow" data-value="2">x²</button>
+        <button class="calc-btn btn-sci text-base sm:text-lg md:text-xl" data-action="operator" data-value="^">xʸ</button>
+
+        <button class="calc-btn btn-sci text-base sm:text-lg md:text-xl" data-action="func" data-value="inv">1/x</button>
+        <button class="calc-btn btn-sci text-base sm:text-lg md:text-xl" data-action="func" data-value="fact">x!</button>
+        <button class="calc-btn btn-sci text-base sm:text-lg md:text-xl" data-action="func" data-value="abs">|x|</button>
+        <button class="calc-btn btn-sci text-base sm:text-lg md:text-xl" data-action="func" data-value="exp">eˣ</button>
+      </div>
+
+      <!-- Painel Básico (Estilo Clássico iPadOS) -->
+      <div class="grid grid-cols-4 gap-2.5 sm:gap-3 h-full">
+        <!-- Linha 1 -->
+        <button id="clearBtn" class="calc-btn btn-func text-2xl sm:text-3xl" data-action="clear">AC</button>
+        <button class="calc-btn btn-func text-2xl sm:text-3xl" data-action="sign">+/−</button>
+        <button class="calc-btn btn-func text-2xl sm:text-3xl" data-action="percent">%</button>
+        <button class="calc-btn btn-op text-3xl sm:text-4xl" data-action="operator" data-value="/">÷</button>
+
+        <!-- Linha 2 -->
+        <button class="calc-btn btn-num text-2xl sm:text-3xl md:text-4xl" data-action="number" data-value="7">7</button>
+        <button class="calc-btn btn-num text-2xl sm:text-3xl md:text-4xl" data-action="number" data-value="8">8</button>
+        <button class="calc-btn btn-num text-2xl sm:text-3xl md:text-4xl" data-action="number" data-value="9">9</button>
+        <button class="calc-btn btn-op text-3xl sm:text-4xl" data-action="operator" data-value="*">×</button>
+
+        <!-- Linha 3 -->
+        <button class="calc-btn btn-num text-2xl sm:text-3xl md:text-4xl" data-action="number" data-value="4">4</button>
+        <button class="calc-btn btn-num text-2xl sm:text-3xl md:text-4xl" data-action="number" data-value="5">5</button>
+        <button class="calc-btn btn-num text-2xl sm:text-3xl md:text-4xl" data-action="number" data-value="6">6</button>
+        <button class="calc-btn btn-op text-3xl sm:text-4xl" data-action="operator" data-value="-">−</button>
+
+        <!-- Linha 4 -->
+        <button class="calc-btn btn-num text-2xl sm:text-3xl md:text-4xl" data-action="number" data-value="1">1</button>
+        <button class="calc-btn btn-num text-2xl sm:text-3xl md:text-4xl" data-action="number" data-value="2">2</button>
+        <button class="calc-btn btn-num text-2xl sm:text-3xl md:text-4xl" data-action="number" data-value="3">3</button>
+        <button class="calc-btn btn-op text-3xl sm:text-4xl" data-action="operator" data-value="+">+</button>
+
+        <!-- Linha 5 -->
+        <button class="calc-btn btn-num col-span-2 text-2xl sm:text-3xl md:text-4xl justify-start pl-8 sm:pl-10" data-action="number" data-value="0">0</button>
+        <button class="calc-btn btn-num text-2xl sm:text-3xl md:text-4xl" data-action="decimal">,</button>
+        <button class="calc-btn btn-op text-3xl sm:text-4xl" data-action="equals">=</button>
+      </div>
+    </main>
+
+    <!-- Gaveta de Histórico (Overlay Lateral) -->
+    <aside id="historyDrawer"
+           class="hidden-drawer fixed inset-y-0 right-0 w-full max-w-sm bg-zinc-950/95 backdrop-blur-xl border-l border-zinc-800 z-50 flex flex-col safe-area shadow-2xl">
+      <div class="flex items-center justify-between pb-4 border-b border-zinc-800">
+        <h2 class="text-lg font-semibold text-white">Histórico</h2>
+        <div class="flex items-center gap-2">
+          <button id="clearHistoryBtn"
+                  type="button"
+                  class="text-xs px-3 py-1.5 rounded-full bg-zinc-900 hover:bg-red-500/20 text-red-400 border border-zinc-800 transition">
+            Limpar
+          </button>
+          <button id="closeHistoryBtn"
+                  type="button"
+                  aria-label="Fechar histórico"
+                  class="p-2 rounded-full bg-zinc-900 hover:bg-zinc-800 text-zinc-300 border border-zinc-800 transition">
+            <svg xmlns="http://www.w3.org/2000/svg" class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <line x1="18" y1="6" x2="6" y2="18" />
+              <line x1="6" y1="6" x2="18" y2="18" />
+            </svg>
+          </button>
+        </div>
+      </div>
+
+      <div id="historyList" class="history-scroll flex-1 overflow-y-auto py-3 space-y-2">
+        <p class="text-zinc-500 text-sm text-center mt-10">Nenhuma conta realizada ainda.</p>
+      </div>
+    </aside>
+
+    <!-- Backdrop do Histórico -->
+    <div id="historyBackdrop" class="hidden fixed inset-0 bg-black/50 backdrop-blur-xs z-40"></div>
+  </div>
+
+  <script>
+    /**
+     * Lógica da Calculadora estilo iPadOS
+     * - Suporte a toque e teclado físico
+     * - Histórico salvo em localStorage
+     * - Modo Graus (DEG) / Radianos (RAD)
+     * - Formatação brasileira (vírgula decimal)
+     */
+    (function () {
+      'use strict';
+
+      // Estado da aplicação
+      let expression = '';        // Expressão matemática interna (ex: "12+3*4")
+      let currentInput = '0';     // Número atual exibido
+      let lastEvaluated = false;  // Indica se o último passo foi "="
+      let angleMode = 'DEG';      // 'DEG' ou 'RAD'
+      let sciVisibleInPortrait = false;
+      let history = [];
+
+      // Carrega histórico salvo
+      try {
+        const saved = localStorage.getItem('ipad_calc_history_v1');
+        if (saved) history = JSON.parse(saved);
+      } catch (e) {
+        history = [];
+      }
+
+      // Elementos do DOM
+      const resultDisplay = document.getElementById('resultDisplay');
+      const expressionDisplay = document.getElementById('expressionDisplay');
+      const clearBtn = document.getElementById('clearBtn');
+      const angleModeBtn = document.getElementById('angleModeBtn');
+      const backspaceBtn = document.getElementById('backspaceBtn');
+      const sciPanel = document.getElementById('sciPanel');
+      const toggleSciBtn = document.getElementById('toggleSciBtn');
+      const toggleSciLabel = document.getElementById('toggleSciLabel');
+
+      // Histórico DOM
+      const historyDrawer = document.getElementById('historyDrawer');
+      const historyBackdrop = document.getElementById('historyBackdrop');
+      const openHistoryBtn = document.getElementById('openHistoryBtn');
+      const closeHistoryBtn = document.getElementById('closeHistoryBtn');
+      const clearHistoryBtn = document.getElementById('clearHistoryBtn');
+      const historyList = document.getElementById('historyList');
+      const historyBadge = document.getElementById('historyBadge');
+
+      // Formata expressão interna para exibição amigável
+      function formatExpressionForUI(expr) {
+        return expr
+          .replace(/\*/g, ' × ')
+          .replace(/\//g, ' ÷ ')
+          .replace(/-/g, ' − ')
+          .replace(/\+/g, ' + ')
+          .replace(/\^/g, ' ^ ')
+          .replace(/\./g, ',');
+      }
+
+      // Formata número para exibição com vírgula
+      function formatNumberForUI(val) {
+        if (val === 'Erro' || val === 'Infinity' || val === '-Infinity' || val === 'NaN') {
+          return 'Erro';
+        }
+        const str = String(val);
+        if (str.includes('e')) {
+          return str.replace('.', ',');
+        }
+        return str.replace('.', ',');
+      }
+
+      // Ajusta dinamicamente o tamanho da fonte do visor
+      function adjustFontSize() {
+        const len = resultDisplay.textContent.length;
+        if (len <= 7) {
+          resultDisplay.style.fontSize = 'clamp(3.2rem, 12vw, 6.2rem)';
+        } else if (len <= 11) {
+          resultDisplay.style.fontSize = 'clamp(2.5rem, 8.5vw, 4.6rem)';
+        } else if (len <= 15) {
+          resultDisplay.style.fontSize = 'clamp(2rem, 6.5vw, 3.4rem)';
+        } else {
+          resultDisplay.style.fontSize = 'clamp(1.6rem, 5vw, 2.6rem)';
+        }
+      }
+
+      // Atualiza o visor
+      function updateDisplay() {
+        resultDisplay.textContent = formatNumberForUI(currentInput);
+        expressionDisplay.textContent = formatExpressionForUI(expression);
+        clearBtn.textContent = (expression.length > 0 || currentInput !== '0') ? 'C' : 'AC';
+        adjustFontSize();
+      }
+
+      // Salva e renderiza histórico
+      function saveHistory() {
+        try {
+          localStorage.setItem('ipad_calc_history_v1', JSON.stringify(history.slice(0, 30)));
+        } catch (e) {
+          // Ignora caso localStorage esteja indisponível
+        }
+      }
+
+      function renderHistory() {
+        if (history.length === 0) {
+          historyBadge.classList.add('hidden');
+          historyList.innerHTML = '<p class="text-zinc-500 text-sm text-center mt-10">Nenhuma conta realizada ainda.</p>';
+          return;
+        }
+        historyBadge.textContent = history.length;
+        historyBadge.classList.remove('hidden');
+
+        historyList.innerHTML = '';
+        history.forEach((item) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'w-full text-right p-3.5 rounded-2xl bg-zinc-900/90 hover:bg-zinc-800 border border-zinc-800/80 transition active:scale-[0.98]';
+          btn.innerHTML = `
+            <div class="text-xs text-zinc-400 mb-1 truncate">${formatExpressionForUI(item.expr)} =</div>
+            <div class="text-2xl font-light text-white truncate">${formatNumberForUI(item.result)}</div>
+          `;
+          btn.addEventListener('click', () => {
+            currentInput = String(item.result);
+            expression = '';
+            lastEvaluated = true;
+            updateDisplay();
+            closeHistory();
+          });
+          historyList.appendChild(btn);
+        });
+      }
+
+      function addToHistory(expr, result) {
+        history.unshift({ expr, result });
+        if (history.length > 30) history.pop();
+        saveHistory();
+        renderHistory();
+      }
+
+      // Fatorial seguro
+      function factorial(n
